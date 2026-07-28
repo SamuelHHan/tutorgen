@@ -1,0 +1,208 @@
+// Prisma Schema for OpenMAIC Backend
+// Database: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// User & Authentication
+// ============================================
+
+model User {
+  id            String    @id @default(uuid())
+  openId        String?   @unique // 微信 OpenID
+  unionId       String?   @unique // 微信 UnionID
+  phone         String?   @unique
+  email         String?   @unique
+  passwordHash  String?
+  nickname      String?
+  avatar        String?
+  role          Role      @default(USER)
+  status        Status    @default(ACTIVE)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+
+  // Relations
+  children      UserChild[]
+  subscriptions Subscription[]
+  examRecords   ExamRecord[]
+  aiChats       AiChat[]
+  learningStats LearningStat[]
+
+  @@index([openId])
+  @@index([phone])
+  @@index([email])
+}
+
+model UserChild {
+  id          String   @id @default(uuid())
+  userId      String
+  name        String
+  grade       String?  // 年级
+  school      String?  // 学校
+  birthDate   DateTime?
+  avatar      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  examRecords ExamRecord[]
+
+  @@index([userId])
+}
+
+enum Role {
+  USER
+  ADMIN
+  VIP
+}
+
+enum Status {
+  ACTIVE
+  INACTIVE
+  BANNED
+}
+
+// ============================================
+// Subscription (会员订阅)
+// ============================================
+
+model Subscription {
+  id            String   @id @default(uuid())
+  userId        String
+  plan          Plan     @default(FREE)
+  startDate     DateTime
+  endDate       DateTime?
+  autoRenew     Boolean  @default(false)
+  paymentId     String?  // 支付订单号
+  amount        Decimal? @db.Decimal(10, 2)
+  status        SubscriptionStatus @default(ACTIVE)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+}
+
+enum Plan {
+  FREE
+  MONTHLY
+  YEARLY
+  LIFETIME
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+// ============================================
+// Exam (试卷阅卷)
+// ============================================
+
+model ExamRecord {
+  id              String   @id @default(uuid())
+  userId          String
+  childId         String?
+  imageUrl        String   // 试卷图片 URL
+  parsedText      String?  // OCR 解析文本
+  subject         String?  // 科目
+  grade           String?  // 年级
+  totalScore      Int?     // 总分
+  studentScore    Int?     // 学生得分
+  correctCount    Int?     // 正确题数
+  wrongCount      Int?     // 错误题数
+  feedback        String?  // AI 反馈
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  child           UserChild? @relation(fields: [childId], references: [id], onDelete: SetNull)
+  questions       ExamQuestion[]
+
+  @@index([userId])
+  @@index([childId])
+  @@index([createdAt])
+}
+
+model ExamQuestion {
+  id              String   @id @default(uuid())
+  examRecordId    String
+  questionNumber  Int      // 题号
+  questionText    String   // 题目内容
+  questionType    String   // 题型: choice, judgment, shortAnswer, math, essay
+  studentAnswer   String?  // 学生答案
+  correctAnswer   String?  // 正确答案
+  isCorrect       Boolean?
+  score           Int?     // 题目分值
+  studentScore    Int?     // 学生得分
+  explanation     String?  // 错题讲解
+  createdAt       DateTime @default(now())
+
+  examRecord      ExamRecord @relation(fields: [examRecordId], references: [id], onDelete: Cascade)
+
+  @@index([examRecordId])
+}
+
+// ============================================
+// AI Chat (AI 辅导对话)
+// ============================================
+
+model AiChat {
+  id          String   @id @default(uuid())
+  userId      String
+  title       String?
+  subject     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages    AiMessage[]
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model AiMessage {
+  id        String   @id @default(uuid())
+  chatId    String
+  role      String   // user, assistant
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+
+  chat      AiChat   @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([chatId])
+}
+
+// ============================================
+// Learning Statistics (学习统计)
+// ============================================
+
+model LearningStat {
+  id              String   @id @default(uuid())
+  userId          String
+  date            DateTime @db.Date
+  examCount       Int      @default(0)
+  correctRate     Float?   @db.Double
+  studyDuration   Int      @default(0) // 学习时长（分钟）
+  subjects        Json?    // 各科目统计
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId])
+  @@index([date])
+}
